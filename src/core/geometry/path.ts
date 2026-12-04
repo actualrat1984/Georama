@@ -43,6 +43,8 @@ export function samplePath(
   if (!Number.isSafeInteger(count) || count > maxSamples) return { ok: false, code: 'LIMIT' };
   const samples: PathSample[] = [];
   let segment = 0;
+  let cached = -1;
+  let ax = 0, ay = 0, dx = 0, dy = 0, tangentX = 0, tangentY = 0;
   for (let i = 0; i < count; i++) {
     const distance = i === count - 1 ? total : i * spacing;
     while (segment < lengths.length - 1 && (lengths[segment] === 0 || distance > starts[segment] + lengths[segment])) segment++;
@@ -51,15 +53,17 @@ export function samplePath(
     }
     const len = lengths[segment];
     if (len === 0) return { ok: false, code: 'INPUT' };
-    const a = points[segment];
-    const b = points[segment + 1];
+    if (cached !== segment) {
+      const a = points[segment], b = points[segment + 1];
+      ax = a.x; ay = a.y; dx = b.x - ax; dy = b.y - ay;
+      tangentX = dx / len; tangentY = dy / len;
+      cached = segment;
+    }
     const t = Math.max(0, Math.min(1, (distance - starts[segment]) / len));
-    const tangentX = (b.x - a.x) / len;
-    const tangentY = (b.y - a.y) / len;
-    const x = a.x + (b.x - a.x) * t;
-    const y = a.y + (b.y - a.y) * t;
+    const x = ax + dx * t;
+    const y = ay + dy * t;
     const u = distance / texturePeriod;
-    if (![x, y, tangentX, tangentY, u].every(Number.isFinite)) return { ok: false, code: 'LIMIT' };
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(tangentX) || !Number.isFinite(tangentY) || !Number.isFinite(u)) return { ok: false, code: 'LIMIT' };
     samples.push({ x, y, tangentX, tangentY, normalX: -tangentY, normalY: tangentX, distance, u });
   }
   return { ok: true, length: total, samples };
