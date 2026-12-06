@@ -31,13 +31,19 @@ function fail(code: StrokeCode): StrokeVerdict<never> {
 }
 
 /** D3: the integer offsets (dx, dy) with dx * dx + dy * dy <= radius * radius. */
+const discCache = new Map<number, Array<[number, number]>>();
+
 function discOffsets(radius: number): Array<[number, number]> {
+  const cached = discCache.get(radius);
+  if (cached !== undefined) return cached;
   const offsets: Array<[number, number]> = [];
   for (let dx = -radius; dx <= radius; dx += 1) {
     for (let dy = -radius; dy <= radius; dy += 1) {
       if (dx * dx + dy * dy <= radius * radius) offsets.push([dx, dy]);
     }
   }
+  // Only the 32 validated radii can enter this private cache.
+  discCache.set(radius, offsets);
   return offsets;
 }
 
@@ -142,9 +148,19 @@ export function strokeCells(options: StrokeGeometryOptions): StrokeVerdict<{ x: 
 
   // D5 and D7: stamp each line cell's disc; keep only in-layer cells, each once; refuse past MAX_STROKE_CELLS.
   const cellExact = width * height <= Number.MAX_SAFE_INTEGER;
-  const cellSeen = new Set<number | string>();
-  const outX: number[] = [];
-  const outY: number[] = [];
+  // Use a local bitset only for a sufficiently dense, bounded clipped
+  // rectangle. Huge/sparse bounding boxes retain the original Set fallback.
+  const left = Math.max(0, minX - radius);
+  const top = Math.max(0, minY - radius);
+  const localW = Math.max(0, Math.min(width - 1, maxX + radius) - left + 1);
+  const localH = Math.max(0, Math.min(height - 1, maxY + radius) - top + 1);
+  const area = localW * localH;
+  const work = steps * offsets.length;
+  const bitmap = work >= 2048 && area > 0 && area <= Math.min(2 ** 24, work * 4)
+    ? new Uint32Array(Math.ceil(area / 32))
+    : undefined;
+  const cellSeen = bitmap === undefined ? new Set<number | string>() : undefined;
+  const cells: Array<{ x: number; y: number }> = [];
   for (let i = 0; i < lineX.length; i += 1) {
     const cx = lineX[i];
     const cy = lineY[i];
@@ -153,21 +169,21 @@ export function strokeCells(options: StrokeGeometryOptions): StrokeVerdict<{ x: 
       const x = cx + dx;
       const y = cy + dy;
       if (x < 0 || y < 0 || x >= width || y >= height) continue;
-      const key = cellExact ? x * height + y : `${x},${y}`;
-      if (cellSeen.has(key)) continue;
-      if (outX.length >= MAX_STROKE_CELLS) return fail('too-large');
-      cellSeen.add(key);
-      outX.push(x);
-      outY.push(y);
+      if (bitmap !== undefined) {
+        const index = (x - left) * localH + y - top;
+        const word = index >>> 5;
+        const mask = 1 << (index & 31);
+        if ((bitmap[word] & mask) !== 0) continue;
+        bitmap[word] |= mask;
+      } else {
+        const key = cellExact ? x * height + y : `${x},${y}`;
+        if (cellSeen!.has(key)) continue;
+        cellSeen!.add(key);
+      }
+      if (cells.length >= MAX_STROKE_CELLS) return fail('too-large');
+      cells.push({ x, y });
     }
   }
 
-  const cells: Array<{ x: number; y: number }> = [];
-  for (let i = 0; i < outX.length; i += 1) {
-    const x = outX[i];
-    const y = outY[i];
-    if (x === undefined || y === undefined) break;
-    cells.push({ x, y });
-  }
   return { ok: true, value: cells };
 }
