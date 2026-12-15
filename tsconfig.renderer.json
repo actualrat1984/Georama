@@ -6,5 +6,5 @@
     "jsx": "react-jsx",
     "jsxImportSource": "preact"
   },
-  "include": ["src/renderer", "src/shared", "src/core", "tests/gpu"]
+  "include": ["src/renderer", "src/shared", "src/core", "tests/gpu", "tests/unit/symbol-layer.test.ts"]
 }

@@ -19,6 +19,9 @@ import { labelLayerKey, overlayKey } from './overlay.ts';
 import { toScreenLabel } from './drawlist.ts';
 import { toViewSpaceBox } from './elements.ts';
 import { createLabelPass, type LabelPass } from '../render/labels/pass.ts';
+import { createSymbolLayer, swapSymbolLayer, type SymbolLayer } from '../render/symbols/layer.ts';
+import { viewRecords, type SymbolScene } from './symbol-scene.ts';
+import { metricOf, type CanvasMetric } from '../render/labels/raster.ts';
 import type { PlanLabel } from '../../core/labels/plan.ts';
 import { renderGrade, type GradeRenderParams } from '../render/grade/program.ts';
 import { uploadRasterLayer } from '../render/layers/raster-upload.ts';
@@ -52,6 +55,10 @@ const LABEL_FAMILIES: Readonly<Record<string, string>> = Object.freeze({
 function labelFont(px: number, familyKey: string): string {
   const family = LABEL_FAMILIES[familyKey] ?? 'sans-serif';
   return `${px}px "${family}", sans-serif`;
+}
+
+export function labelMetric(codePoint: number, px: number, familyKey: string): CanvasMetric {
+  return metricOf(codePoint, labelFont(px, familyKey));
 }
 
 export interface PreparedMap {
@@ -167,10 +174,18 @@ export class ViewRenderer {
   private labelKey: string | null = null;
   private labelRows: Uint8Array | null = null;
   private boxRows: Uint8Array | null = null;
-  private readonly labels: readonly PlanLabel[];
+  private labels: readonly PlanLabel[];
   // Card 2.2 proof counters (detail v3.1, T1): one increment per cache miss, read through the getters.
   private labelComputeCount = 0;
   private boxComputeCount = 0;
+  // Card 2.13 (D6): the retained symbol layer, drawn between the boxes and the labels.
+  private symbolScene: SymbolScene | null = null;
+  private symbolLayer: SymbolLayer | null = null;
+  private symbolRefused = false;
+  private symbolKey: string | null = null;
+  private symbolRows: Uint8Array | null = null;
+  private symbolComputeCount = 0;
+  private symbolDrawn = 0;
 
   constructor(gl: WebGL2RenderingContext, prepared: PreparedMap, options: { boxes?: readonly BoxRecord[]; labels?: readonly PlanLabel[] } = {}) {
     this.gl = gl;
@@ -180,9 +195,44 @@ export class ViewRenderer {
     this.labels = options.labels ?? [];
   }
 
+  setLabels(labels: readonly PlanLabel[]): void {
+    this.labels = labels;
+    this.labelRows = null;
+    this.labelKey = null;
+  }
+
+  /**
+   * Hands the renderer a symbol scene, or none. The previous layer is disposed first and a setup failure
+   * is caught: it leaves no layer and sets the refused flag, so a late scene never becomes an unhandled rejection.
+   */
+  setSymbols(scene: SymbolScene | null): void {
+    const swapped = swapSymbolLayer(this.symbolLayer, scene, () => createSymbolLayer(this.gl));
+    this.symbolLayer = swapped.layer;
+    this.symbolRefused = swapped.refused;
+    this.symbolScene = swapped.layer === null ? null : scene;
+    this.symbolRows = null;
+    this.symbolKey = null;
+    this.symbolDrawn = 0;
+  }
+
   /** Label layers computed so far (cache misses). Read-only: the label-cache proof reads it. */
   get labelComputes(): number {
     return this.labelComputeCount;
+  }
+
+  /** Symbol layers computed so far (cache misses). Read-only: the symbol-cache proof reads it. */
+  get symbolComputes(): number {
+    return this.symbolComputeCount;
+  }
+
+  /** True when the last `setSymbols` could not create its layer. */
+  get symbolsRefused(): boolean {
+    return this.symbolRefused;
+  }
+
+  /** Sprite records that reached the canvas in the last frame (after culling). */
+  get symbolsDrawn(): number {
+    return this.symbolDrawn;
   }
 
   /** Border layers computed so far (cache misses). Read-only: the label-cache proof reads it. */
@@ -267,6 +317,28 @@ export class ViewRenderer {
       }
     }
 
+    // Card 2.13 D6: symbols over borders and under labels, in the same framebuffer. The frame's records are
+    // culled and projected here; the layer is a function of the view, the canvas and the instance count,
+    // so a still frame reuses its rows instead of paying a draw and a readback.
+    this.symbolDrawn = 0;
+    if (this.symbolLayer !== null && this.symbolScene !== null) {
+      try {
+        const records = viewRecords(this.symbolScene, view, width, height, this.prepared.mapH);
+        if (records.length > 0) {
+          const key = `${overlayKey(view, width, height)}|${records.length / 16}`;
+          if (this.symbolRows === null || this.symbolKey !== key) {
+            this.symbolRows = this.symbolLayer.draw(this.symbolScene, records, width, height);
+            this.symbolKey = key;
+            this.symbolComputeCount += 1;
+          }
+          this.overlayCompositor ??= new OverlayCompositor(this.gl);
+          this.overlayCompositor.draw(fb, target, { width, height, rows: this.symbolRows });
+          this.symbolDrawn = records.length / 16;
+        }
+      } catch (error) {
+        throw new ViewerError('compose', (error as { code?: string } | null)?.code ?? 'GL');
+      }
+    }
 
     // Card 2.2 D2: labels over borders, in the same framebuffer. Anchors are converted to screen
     // space here, because the pass lays text out at page scale and knows nothing of the view.
@@ -334,6 +406,13 @@ export class ViewRenderer {
       this.labelPass.dispose(this.gl);
       this.labelPass = null;
     }
+    if (this.symbolLayer !== null) {
+      this.symbolLayer.dispose();
+      this.symbolLayer = null;
+    }
+    this.symbolScene = null;
+    this.symbolRows = null;
+    this.symbolKey = null;
     this.boxRows = null;
     this.boxKey = null;
     this.labelRows = null;

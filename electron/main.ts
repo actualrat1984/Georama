@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { app, BrowserWindow, Menu, session } from 'electron';
+import { app, BrowserWindow, dialog, Menu, session } from 'electron';
 import type { WebContents } from 'electron';
 import { BRAND } from '../src/shared/brand.ts';
 import type { AppInfo } from '../src/shared/ipc.ts';
@@ -10,6 +10,7 @@ import { installNetwork } from './network.ts';
 import { installAppProtocol, registerAppScheme } from './protocol.ts';
 import { installSecurity, isTrustedAppUrl } from './security.ts';
 import { configureWindowsSelectedFileHelper } from './data/windows-selected-read.ts';
+import { createUnsavedGuard } from './unsaved.ts';
 
 app.setName(BRAND.id);
 app.commandLine.appendSwitch('ozone-platform-hint', 'auto');
@@ -21,6 +22,24 @@ registerAppScheme();
 const e2e = process.env.GEORAMA_E2E === '1';
 const editorUrl = `${BRAND.scheme}://${BRAND.host}/index.html`;
 let mainWindow: BrowserWindow | null = null;
+const unsaved = createUnsavedGuard(async () => {
+  const window = mainWindow;
+  if (window === null || window.isDestroyed()) return false;
+  try {
+    const { response } = await dialog.showMessageBox(window, {
+      type: 'question',
+      message: 'Discard unsaved edits?',
+      detail: 'Changes that have not been saved will be lost.',
+      buttons: ['Cancel', 'Discard'],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+    });
+    return response === 1 && mainWindow === window && !window.isDestroyed();
+  } catch {
+    return false;
+  }
+});
 
 const appInfo = (): AppInfo => ({
   name: BRAND.name,
@@ -74,6 +93,9 @@ function createEditorWindow(): BrowserWindow {
     },
   });
   mainWindow = window;
+  window.on('close', (event) => unsaved.onClose(event, () => {
+    if (!window.isDestroyed()) window.close();
+  }));
   window.on('closed', () => { if (mainWindow === window) mainWindow = null; });
   const contents = window.webContents;
   // Main frame, before commit: an app document other than the editor never loads, so the window keeps its unsaved
@@ -116,7 +138,7 @@ if (!e2e && !app.requestSingleInstanceLock()) {
       configureWindowsSelectedFileHelper(appRoot);
       configureWindowsAssetHelper(appRoot);
     }
-    registerIpc(appInfo, () => mainWindow?.webContents ?? null, editorUrl);
+    registerIpc(appInfo, () => mainWindow?.webContents ?? null, editorUrl, unsaved);
     createEditorWindow();
   }).catch((error: unknown) => {
     console.error('Application startup failed:', error);

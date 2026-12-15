@@ -5,5 +5,5 @@
     "types": ["node"]
   },
   "include": ["electron", "src/shared", "src/core", "tests", "scripts", "vite.config.ts", "vitest.config.ts", "vitest.corpus.config.ts"],
-  "exclude": ["tests/fixtures", "tests/gpu"]
+  "exclude": ["tests/fixtures", "tests/gpu", "tests/unit/symbol-layer.test.ts"]
 }

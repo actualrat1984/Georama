@@ -43,6 +43,16 @@ function isRgba(value: unknown): value is Rgba {
     && value.every((component) => isFiniteNumber(component));
 }
 
+function labelRgba(value: unknown): Rgba | null {
+  if (isRgba(value)) return value;
+  if (Array.isArray(value)) return null;
+  const components = record(value);
+  if (components === null) return null;
+  const { r, g, b, a } = components;
+  if (!isFiniteNumber(r) || !isFiniteNumber(g) || !isFiniteNumber(b) || !isFiniteNumber(a)) return null;
+  return [r, g, b, a];
+}
+
 function record(value: unknown): Record<string, unknown> | null {
   return typeof value === 'object' && value !== null ? value as Record<string, unknown> : null;
 }
@@ -71,10 +81,10 @@ function planLabel(input: unknown, index: number): { planned: PlanLabel; fallbac
   const text = label['text'];
   const size = label['size'];
   if (typeof text !== 'string' || !isFiniteNumber(size) || size <= 0) return null;
-  const colour = label['color'];
-  const outlineColour = label['outlineColor'];
+  const colour = labelRgba(label['color']);
+  const outlineColour = labelRgba(label['outlineColor']);
   const outlineSize = label['outlineSize'];
-  if (!isRgba(colour) || !isRgba(outlineColour) || !isFiniteNumber(outlineSize) || outlineSize < 0) return null;
+  if (colour === null || outlineColour === null || !isFiniteNumber(outlineSize) || outlineSize < 0) return null;
   const rotation = label['rotation'];
   const curve = label['curve'];
   const spacing = label['extraSpacingChar'];

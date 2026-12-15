@@ -7,6 +7,7 @@ declare global {
     georamaViewer: ViewerApi;
     georamaTest?: GeoramaTestApi;
     __labelCacheProof?: unknown;
+    __symbolCacheProof?: unknown;
   }
 }
 
