@@ -205,7 +205,7 @@ try {
   page.on('Runtime.exceptionThrown', (event) => startupExceptions.push(event.exceptionDetails));
   await page.send('Runtime.enable');
   const deadline = Date.now() + 10_000;
-  while (Date.now() < deadline && !await page.evaluate(`document.readyState === 'complete' && document.querySelector('.app-info')?.textContent.includes('Electron')`)) {
+  while (Date.now() < deadline && !await page.evaluate(`document.readyState === 'complete' && document.querySelector('.viewer .toolbar h1')?.textContent === "Ge'orama"`)) {
     await delay(100);
   }
 
@@ -213,7 +213,7 @@ try {
 
   await check('document title and renderer startup', async () => {
     assert.equal(await page.evaluate('document.title'), "Ge'orama");
-    assert.equal(await page.evaluate(`document.querySelector('.app-info')?.textContent.includes('Electron')`), true);
+    assert.equal(await page.evaluate(`document.querySelector('.viewer .toolbar h1')?.textContent === "Ge'orama"`), true);
     assert.deepEqual(startupExceptions, [], 'no uncaught startup exceptions');
   });
 

@@ -52,6 +52,7 @@ h1 {
 
 .toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.75rem;
   padding: 0.6rem 0.9rem;
@@ -81,7 +82,36 @@ h1 {
 .toolbar button:hover:not(:disabled) { border-color: #6b5a3c; }
 .toolbar button:disabled { opacity: 0.45; cursor: default; }
 
+.toolbar .label-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.8rem;
+  color: #b5a78b;
+}
+
+.label-field input {
+  width: clamp(8rem, 17vw, 16rem);
+  padding: 0.35rem 0.55rem;
+  color: #e9dfc8;
+  background: #14110d;
+  border: 1px solid #3a3226;
+  border-radius: 0.35rem;
+  font: inherit;
+}
+
+.label-field input:focus-visible { outline: 2px solid #c9a45c; outline-offset: 1px; }
+.label-field input:disabled { opacity: 0.45; }
+
 .status {
+  /* A basis of 0 and no minimum width keep the status from forcing a new toolbar row at any text length (it sits on the row of the
+     item before it): a wrapped toolbar shrinks the stage while the canvas keeps the size it had at load. The text is cut with an ellipsis; its title holds it whole. */
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   margin-left: auto;
   color: #978b76;
   font-size: 0.75rem;

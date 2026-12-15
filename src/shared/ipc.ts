@@ -3,6 +3,10 @@ export const IPC = {
   openMap: 'app:open-map',
   savePng: 'app:save-png',
   testOpenMap: 'test:open-map',
+  saveMap: 'app:save-map',
+  setDirty: 'app:set-dirty',
+  testSaveMap: 'test:save-map',
+  readSymbols: 'app:read-symbols',
 } as const;
 
 export interface AppInfo {
@@ -43,6 +47,24 @@ export type SavePngResult =
   | { saved: true }
   | { saved: false; code: 'cancel' | 'input' | 'write' };
 
+export type SaveMapResult =
+  | { saved: true }
+  | { saved: false; code: 'cancel' | 'input' | 'ext' | 'exists' | 'write' };
+
+export type SetDirtyResult = { ok: true } | { ok: false };
+
+export type SymbolReadCode = 'ref' | 'root' | 'closed' | 'read' | 'limit';
+
+export type ReadSymbolsResult =
+  | {
+    readonly ok: true;
+    readonly install: boolean;
+    readonly userData: boolean;
+    readonly images: readonly { readonly reference: string; readonly bytes: Uint8Array }[];
+    readonly failed: readonly { readonly reference: string; readonly code: SymbolReadCode }[];
+  }
+  | { readonly ok: false; readonly code: 'input' | 'store' | 'superseded' };
+
 export interface GeoramaApi {
   getAppInfo(): Promise<AppInfo>;
 }
@@ -51,6 +73,9 @@ export interface GeoramaApi {
 export interface ViewerApi {
   openMap(): Promise<OpenMapResult>;
   savePng(bytes: Uint8Array, suggestedName: string): Promise<SavePngResult>;
+  saveMap(bytes: Uint8Array, suggestedName: string): Promise<SaveMapResult>;
+  setDirty(dirty: boolean): Promise<SetDirtyResult>;
+  readSymbols(references: readonly string[]): Promise<ReadSymbolsResult>;
 }
 
 /** Present only when both e2e flags are set; it is the shell's only test surface. */
@@ -62,5 +87,7 @@ export interface GeoramaTestApi {
   readonly syntheticLabel: string;
   /** Test-only (card 2.2 label-cache proof): set only by the hidden LABELCACHE mode. */
   readonly labelCacheProof?: boolean;
+  readonly symbolCacheProof?: boolean;
   openPath(path: string): Promise<OpenMapResult>;
+  saveMap(bytes: Uint8Array): Promise<SaveMapResult>;
 }

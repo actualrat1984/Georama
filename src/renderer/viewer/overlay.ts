@@ -14,8 +14,11 @@ export type ElementKind = (typeof ELEMENT_ORDER)[number];
 
 export interface OverlayInput {
   readonly boxes: readonly BoxRecord[];
-  /** Empty until the pack is mounted and symbols are approved for this card (D4, deferred). */
+  /** Number of drawable symbols, not the number recorded in the map. */
   readonly symbols?: number;
+  readonly symbolRootReachable?: boolean;
+  readonly mapSymbolCount?: number;
+  readonly symbolSceneRefused?: boolean;
   readonly labels: readonly PlanLabel[];
 }
 
@@ -29,18 +32,26 @@ export interface OverlayPlan {
   /** Kinds the map has but this build cannot draw yet; reported, never silently dropped. */
   readonly deferred: readonly ElementKind[];
   readonly total: number;
+  readonly symbols: 'drawn' | 'deferred' | 'refused' | 'undrawn' | 'none';
 }
 
 /**
  * The draw steps for one frame, in D2's order. A kind with no elements contributes no step, so
- * the GPU pass never issues an empty draw. Symbols are deferred while `symbols` is absent or 0:
- * D4 is approved for runtime pack reads, but this card cannot draw them until the pack is
- * reachable, and a viewer must say that rather than pretend the map has none.
+ * the GPU pass never issues an empty draw. New callers distinguish a missing pack, a refused
+ * scene, and an empty or undrawn scene. Legacy callers retain their draw and deferral counts.
  */
 export function planOverlay(input: OverlayInput): OverlayPlan {
+  const drawn = input.symbols ?? 0;
+  const legacy = input.mapSymbolCount === undefined && input.symbolRootReachable === undefined
+    && input.symbolSceneRefused === undefined;
+  const symbols: OverlayPlan['symbols'] = legacy ? (drawn > 0 ? 'drawn' : 'deferred')
+    : input.mapSymbolCount === 0 ? 'none'
+    : input.symbolSceneRefused ? 'refused'
+    : drawn > 0 ? 'drawn'
+    : !input.symbolRootReachable ? 'deferred' : 'undrawn';
   const counts: Readonly<Record<ElementKind, number>> = {
     boxes: input.boxes.length,
-    symbols: input.symbols ?? 0,
+    symbols: symbols === 'drawn' ? drawn : 0,
     labels: input.labels.length,
   };
   const steps: OverlayStep[] = [];
@@ -48,9 +59,9 @@ export function planOverlay(input: OverlayInput): OverlayPlan {
   for (const kind of ELEMENT_ORDER) {
     const count = counts[kind];
     if (count > 0) steps.push({ kind, count });
-    else if (kind === 'symbols') deferred.push(kind);
+    else if (kind === 'symbols' && symbols === 'deferred') deferred.push(kind);
   }
-  return { steps, deferred, total: steps.reduce((sum, step) => sum + step.count, 0) };
+  return { steps, deferred, total: steps.reduce((sum, step) => sum + step.count, 0), symbols };
 }
 
 export type FlipVerdict =

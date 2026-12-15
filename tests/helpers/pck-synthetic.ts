@@ -88,6 +88,8 @@ export interface MakePngOptions {
   bitDepth?: number;
   idatChunks?: number;
   extraChunksBeforeIdat?: Array<SyntheticPngChunk>;
+  /** Card 2.13: RGBA8 texels, `width * height * 4` bytes, for colour type 6 at bit depth 8. Zeroed when absent. */
+  pixels?: Uint8Array;
 }
 
 function channelsFor(colorType: number): number {
@@ -114,6 +116,12 @@ export function makePng(opts: MakePngOptions = {}): Uint8Array {
   else if (bitDepth === 8) rowBytes = width * channels;
   else rowBytes = Math.ceil((width * bitDepth * channels) / 8);
   const raw = new Uint8Array(height * (1 + rowBytes));
+  if (opts.pixels !== undefined) {
+    if (colorType !== 6 || bitDepth !== 8 || opts.pixels.length !== width * height * 4) {
+      throw new Error('makePng: pixels need colour type 6, bit depth 8 and width * height * 4 bytes');
+    }
+    for (let y = 0; y < height; y++) raw.set(opts.pixels.subarray(y * rowBytes, (y + 1) * rowBytes), y * (1 + rowBytes) + 1);
+  }
   const compressed = new Uint8Array(deflateSync(raw));
   const parts = splitEven(compressed, Math.max(1, idatCount));
   const chunks: Array<SyntheticPngChunk> = [];
